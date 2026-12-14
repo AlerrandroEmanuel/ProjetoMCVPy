@@ -1,15 +1,16 @@
 
+import os
+
+# Permite receber eventos do controle mesmo quando a janela perde o foco.
+# Precisa ser definido antes de inicializar o Pygame.
+os.environ["SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS"] = "1"
+
 import pygame
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
 
-# ==========================================
+
 # CONFIGURAÇÕES
-# ==========================================
-
-pygame.init()
-pygame.joystick.init()
-
 PASTA = Path(__file__).parent / "imagens"
 
 ZONA_MORTA = 0.25
@@ -19,28 +20,30 @@ ALTURA = 800
 
 FUSO_HORARIO = timezone(timedelta(hours=-3))
 
-tela = pygame.display.set_mode((LARGURA, ALTURA))
 
+# INICIALIZAÇÃO
+pygame.init()
+pygame.joystick.init()
+
+tela = pygame.display.set_mode((LARGURA, ALTURA))
 pygame.display.set_caption("Projeto MCVPy")
 
-# ==========================================
-# VERIFICAÇÃO DO CONTROLE
-# ==========================================
+relogio = pygame.time.Clock()
 
+
+# CONTROLE
 if pygame.joystick.get_count() == 0:
-    print("Nenhum controle encontrado!")
+    print("Nenhum controle foi encontrado!")
     pygame.quit()
     raise SystemExit
 
 controle = pygame.joystick.Joystick(0)
 controle.init()
 
-print("Controle:", controle.get_name())
+print("Controle conectado:", controle.get_name())
 
-# ==========================================
-# CARREGAMENTO DAS 16 IMAGENS
-# ==========================================
 
+# CARREGAMENTO DAS IMAGENS
 combinacoes = [
     "XXXX", "OXXX", "XOXX", "XXOX",
     "XXXO", "OOXX", "OXOX", "OXXO",
@@ -50,179 +53,116 @@ combinacoes = [
 
 imagens = {}
 
-for nome in combinacoes:
+for combinacao in combinacoes:
+    caminho = PASTA / f"{combinacao}.png"
+    imagens[combinacao] = pygame.image.load(caminho).convert_alpha()
 
-    caminho = PASTA / f"{nome}.png"
+background_dia = pygame.image.load(
+    PASTA / "diabackground.png"
+).convert()
 
-    if not caminho.exists():
-        print(f"Imagem não encontrada: {caminho}")
-        pygame.quit()
-        raise SystemExit
+background_noite = pygame.image.load(
+    PASTA / "noitebackground.png"
+).convert()
 
-    imagens[nome] = pygame.image.load(
-        str(caminho)
-    ).convert_alpha()
 
-# ==========================================
-# CARREGAMENTO DOS BACKGROUNDS
-# ==========================================
-
-backgrounds = {}
-
-for nome in ["diabackground", "noitebackground"]:
-
-    caminho = PASTA / f"{nome}.png"
-
-    if not caminho.exists():
-        print(f"Background não encontrado: {caminho}")
-        pygame.quit()
-        raise SystemExit
-
-    backgrounds[nome] = pygame.image.load(
-        str(caminho)
-    ).convert()
-
-# ==========================================
-# IDENTIFICAÇÃO DO HORÁRIO
-# ==========================================
-
+# FUNÇÕES
 def obter_background():
-
-    agora = datetime.now(FUSO_HORARIO)
-    hora = agora.hour
+    hora = datetime.now(FUSO_HORARIO).hour
 
     if 5 <= hora < 19:
-        return "diabackground"
+        return background_dia
 
-    return "noitebackground"
+    return background_noite
 
-# ==========================================
-# EXIBIÇÃO DAS IMAGENS
-# ==========================================
 
 def mostrar_imagem(combinacao, background):
-
-    tela.blit(backgrounds[background], (0, 0))
-
+    tela.blit(background, (0, 0))
     tela.blit(imagens[combinacao], (0, 0))
-
     pygame.display.flip()
 
-# ==========================================
-# INÍCIO DO PROGRAMA
-# ==========================================
 
+def eixo_ativo(valor):
+    return abs(valor) > ZONA_MORTA
+
+
+# ESTADO INICIAL
 combinacao_atual = None
 background_atual = None
 
 executando = True
 
-print("\nPrograma iniciado!")
-print("Aguardando comandos do controle...\n")
 
-relogio = pygame.time.Clock()
-
+# LOOP PRINCIPAL
 while executando:
 
+    # Processamento dos eventos
     for evento in pygame.event.get():
-
         if evento.type == pygame.QUIT:
             executando = False
 
-    # ======================================
-    # GRUPO 1
-    # Face, analógico direito, R3 e START
-    # ======================================
-
-    grupo1 = any(
-        controle.get_button(i)
-        for i in [2, 1, 0, 3, 11, 9]
+    # GRUPO 1:
+    # Botões principais, analógico direito, R3 e START
+    grupo1 = (
+        controle.get_button(2) or  # Cross
+        controle.get_button(1) or  # Circle
+        controle.get_button(0) or  # Triangle
+        controle.get_button(3) or  # Square
+        controle.get_button(11) or # R3
+        controle.get_button(9) or  # START
+        eixo_ativo(controle.get_axis(2)) or
+        eixo_ativo(controle.get_axis(3))
     )
 
-    grupo1 = grupo1 or any(
-        abs(controle.get_axis(i)) > ZONA_MORTA
-        for i in [2, 3]
-    )
-
-    # ======================================
-    # GRUPO 2
+    # GRUPO 2:
     # R1 e R2
-    # ======================================
-
-    grupo2 = any(
-        controle.get_button(i)
-        for i in [5, 7]
+    grupo2 = (
+        controle.get_button(5) or  # R1
+        controle.get_button(7)     # R2
     )
 
-    # ======================================
-    # GRUPO 3
-    # Direcional, analógico esquerdo,
-    # L3 e SELECT
-    # ======================================
+    # GRUPO 3:
+    # Direcional, analógico esquerdo, L3 e SELECT
+    hat = controle.get_hat(0)
 
-    grupo3 = any(
-        controle.get_button(i)
-        for i in [10, 8]
+    grupo3 = (
+        hat != (0, 0) or
+        controle.get_button(10) or  # L3
+        controle.get_button(8) or   # SELECT
+        eixo_ativo(controle.get_axis(0)) or
+        eixo_ativo(controle.get_axis(1))
     )
 
-    grupo3 = grupo3 or controle.get_hat(0) != (0, 0)
-
-    grupo3 = grupo3 or any(
-        abs(controle.get_axis(i)) > ZONA_MORTA
-        for i in [0, 1]
-    )
-
-    # ======================================
-    # GRUPO 4
+    # GRUPO 4:
     # L1 e L2
-    # ======================================
-
-    grupo4 = any(
-        controle.get_button(i)
-        for i in [4, 6]
+    grupo4 = (
+        controle.get_button(4) or  # L1
+        controle.get_button(6)     # L2
     )
 
-    # ======================================
-    # COMBINAÇÃO DOS GRUPOS
-    # ======================================
+    # MONTAGEM DA COMBINAÇÃO
+    combinacao = (
+        ("O" if grupo1 else "X") +
+        ("O" if grupo2 else "X") +
+        ("O" if grupo3 else "X") +
+        ("O" if grupo4 else "X")
+    )
 
-    combinacao = "".join([
-        "O" if grupo1 else "X",
-        "O" if grupo2 else "X",
-        "O" if grupo3 else "X",
-        "O" if grupo4 else "X"
-    ])
-
-    # ======================================
     # VERIFICAÇÃO DO BACKGROUND
-    # ======================================
-
     background = obter_background()
 
-    # ======================================
-    # ATUALIZAÇÃO DA TELA
-    # ======================================
-
+    # ATUALIZAÇÃO DA TELA SOMENTE QUANDO NECESSÁRIO
     if (
-        combinacao != combinacao_atual
-        or background != background_atual
+        combinacao != combinacao_atual or
+        background != background_atual
     ):
+        mostrar_imagem(combinacao, background)
 
         combinacao_atual = combinacao
         background_atual = background
 
-        mostrar_imagem(
-            combinacao_atual,
-            background_atual
-        )
-
-        print(
-            f"Combinação: {combinacao_atual} | "
-            f"Background: {background_atual}"
-        )
-
     relogio.tick(60)
 
-pygame.quit()
 
-print("Programa encerrado.")
+# ENCERRAMENTO
+pygame.quit()
